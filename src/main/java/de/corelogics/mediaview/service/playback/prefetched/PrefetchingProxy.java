@@ -130,6 +130,9 @@ public class PrefetchingProxy implements ClipContentUrlGenerator {
             } catch (TooManyConcurrentConnectionsException e) {
                 log.info("Can't proxy clip {}[{}], because there are too many concurrent connections open. Redirecting client to original url: {}", clip.getId(), byteRange, clip.getBestUrl());
                 response.sendRedirect(clip.getBestUrl());
+            } catch (ContentTypeUncachableException e) {
+                log.info("Clip {}[{}] has content type {}, which can't be cached. Redirecting client to original url: {}", clip.getId(), byteRange, e.getContentType(), clip.getBestUrl());
+                response.sendRedirect(clip.getBestUrl());
             } catch (CacheSizeExhaustedException e) {
                 log.info("Cache size exhausted when requesting clip {}[{}]. Redirecting client to original url: {}", clip.getId(), byteRange, clip.getBestUrl());
                 log.debug(e);
@@ -179,6 +182,9 @@ public class PrefetchingProxy implements ClipContentUrlGenerator {
                 response.sendRedirect(clip.getBestUrl());
             } catch (TooManyConcurrentConnectionsException e) {
                 log.info("Can't proxy clip {}[{}], because there are too many concurrent connections open. Redirecting client to original url: {}", clip.getId(), byteRange, clip.getBestUrl());
+                response.sendRedirect(clip.getBestUrl());
+            } catch (ContentTypeUncachableException e) {
+                log.info("Clip {}[{}] has content type {}, which can't be cached. Redirecting client to original url: {}", clip.getId(), byteRange, e.getContentType(), clip.getBestUrl());
                 response.sendRedirect(clip.getBestUrl());
             } catch (CacheSizeExhaustedException e) {
                 log.info("Cache size exhausted when requesting clip {}[{}]. Redirecting client to original url: {}", clip.getId(), byteRange, clip.getBestUrl());
