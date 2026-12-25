@@ -33,7 +33,7 @@ import java.time.Duration;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
-@RequiredArgsConstructor(access = AccessLevel.MODULE)
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class BaseThreading {
     private final AtomicInteger scheduledWorkerNumber = new AtomicInteger();
     private final ThreadFactory virtualThreadFactory;

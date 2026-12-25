@@ -42,14 +42,22 @@ import java.io.InputStream;
 import java.time.Duration;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static java.util.Optional.ofNullable;
 
 class ClipDownloader implements Closeable {
     private static final long CHUNK_SIZE_BYTES = 5_000_000;
+    private static final Set<String> UNCACHABLE_CONTENT_TYPES = Set.of(
+        "application/vnd.apple.mpegurl",
+        "application/x-mpegurl",
+        "audio/mpegurl",
+        "audio/x-mpegurl",
+        "application/dash+xml");
 
     private final AtomicInteger currentConnectionId = new AtomicInteger();
     private final Map<String, ClipDownloadConnection> connections = new HashMap<>();
@@ -73,7 +81,7 @@ class ClipDownloader implements Closeable {
             CacheDirectory cacheDir,
             OkHttpClient httpClient,
             String clipId,
-            String url) throws UpstreamNotFoundException, UpstreamReadFailedException, CacheSizeExhaustedException {
+            String url) throws UpstreamNotFoundException, UpstreamReadFailedException, CacheSizeExhaustedException, ContentTypeUncachableException {
         this.mainConfiguration = mainConfiguration;
         this.cacheDir = cacheDir;
         this.url = url;
@@ -179,7 +187,7 @@ class ClipDownloader implements Closeable {
         }
     }
 
-    private ClipMetadata loadOrFetchMetaData() throws UpstreamNotFoundException, UpstreamReadFailedException {
+    private ClipMetadata loadOrFetchMetaData() throws UpstreamNotFoundException, UpstreamReadFailedException, ContentTypeUncachableException {
         try {
             val fromFile = this.cacheDir.loadMetadata(clipId);
             if (fromFile.isPresent()) {
@@ -191,7 +199,7 @@ class ClipDownloader implements Closeable {
         return this.fetchMetadataFromUrl();
     }
 
-    private ClipMetadata fetchMetadataFromUrl() throws UpstreamNotFoundException, UpstreamReadFailedException {
+    private ClipMetadata fetchMetadataFromUrl() throws UpstreamNotFoundException, UpstreamReadFailedException, ContentTypeUncachableException {
         logger.debug("Loading metadata via HEAD request from {}", this.url);
         try {
             val request = HttpUtils.enhanceRequest(
@@ -203,8 +211,17 @@ class ClipDownloader implements Closeable {
             try (val response = this.httpClient.newCall(request).execute()) {
                 if (response.isSuccessful()) {
                     logger.debug("successful HEAD request with headers: {} for HEAD {}", response.headers(), url);
+                    val contentType = Optional.ofNullable(response.header("Content-Type"))
+                        .map(ct -> ct.split(";", 2)[0].trim())
+                        .map(mimeType -> mimeType.toLowerCase(Locale.US))
+                        .orElse("application/octet-stream");
+                    if (UNCACHABLE_CONTENT_TYPES.contains(contentType)) {
+                        logger.debug("content type {} is uncacheable", contentType);
+                        throw new ContentTypeUncachableException(url, contentType);
+                    }
+
                     val meta = new ClipMetadata();
-                    meta.contentType(response.header("Content-Type"));
+                    meta.contentType(contentType);
                     meta.size(Optional.ofNullable(response.header("Content-Length")).map(Long::parseLong).orElse(0L));
                     return meta;
                 }

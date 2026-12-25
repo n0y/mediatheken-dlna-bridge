@@ -35,6 +35,7 @@ import org.apache.commons.io.input.BoundedInputStream;
 import org.apache.logging.log4j.CloseableThreadContext;
 
 import java.io.EOFException;
+import java.io.IOException;
 import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.util.Comparator;
@@ -101,7 +102,7 @@ public class DownloadManager {
 
     }
 
-    public synchronized OpenedStream openStreamFor(ClipEntry clip, ByteRange byteRange) throws UpstreamNotFoundException, UpstreamReadFailedException, TooManyConcurrentConnectionsException, EOFException, CacheSizeExhaustedException {
+    public synchronized OpenedStream openStreamFor(ClipEntry clip, ByteRange byteRange) throws UpstreamNotFoundException, UpstreamReadFailedException, TooManyConcurrentConnectionsException, EOFException, CacheSizeExhaustedException, ContentTypeUncachableException {
         log.debug("Requested input stream for {} of {}", clip::getId, byteRange::toString);
 
         var clipDownloaderHolder = clipIdToDl.get(clip.getId());
@@ -120,13 +121,22 @@ public class DownloadManager {
             val openedStream = clipDownloaderHolder.openInputStreamStartingFrom(byteRange.getFirstPosition(), Duration.ofSeconds(20));
             if (byteRange.getLastPosition().isPresent()) {
                 val length = byteRange.getLastPosition().get() - byteRange.getFirstPosition();
-                openedStream.setStream(new BoundedInputStream(openedStream.getStream(), length));
+                try {
+                    openedStream.setStream(
+                        BoundedInputStream.builder()
+                            .setInputStream(openedStream.getStream())
+                            .setMaxCount(length)
+                            .get());
+                } catch (IOException e) {
+                    log.debug("Can't read clip {} of {}", clip::getId, byteRange::toString, () -> e);
+                    throw new UpstreamReadFailedException("could not read data from upstream");
+                }
             }
             return openedStream;
         }
     }
 
-    private ClipDownloader createClipDownloader(ClipEntry clip) throws UpstreamNotFoundException, UpstreamReadFailedException, CacheSizeExhaustedException {
+    private ClipDownloader createClipDownloader(ClipEntry clip) throws UpstreamNotFoundException, UpstreamReadFailedException, CacheSizeExhaustedException, ContentTypeUncachableException {
         CacheSizeExhaustedException exh = null;
         for (var maybeBytesAreFree = true; maybeBytesAreFree; maybeBytesAreFree = this.cacheDirectory.tryCleanupCacheDir(this.clipIdToDl.keySet())) {
             try {
